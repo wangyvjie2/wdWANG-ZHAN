@@ -91,7 +91,7 @@
     return null;
   }
   function syncView() {
-    doc.body.classList.toggle('is-detail', !!currentOpen());
+    doc.body.classList.toggle('is-detail', !!currentOpen() || resumeOpen);
     updateView();
   }
   // 同一时间只打开一个作品
@@ -126,6 +126,9 @@
     if (openBtn) { openWork(openBtn.closest('.work')); return; }
     var col = e.target.closest('.collapse');
     if (col) { closeWork(col.closest('.work')); return; }
+    if (e.target.closest('#resumeEntry')) { e.preventDefault(); openResume(); return; } // 编辑状态下也能打开简历改文字
+    if (e.target.closest('[data-resume-close]')) { closeResume(); return; }
+    if (e.target.closest('[data-resume-print]')) { window.print(); return; }
     // 作品页面里点了其他锚点链接（导航分类、索引、顶部等）：先收起作品，再定位到目标
     var a = e.target.closest('a[href^="#"]');
     if (a && !e.defaultPrevented) {
@@ -137,6 +140,7 @@
         var target = targetId ? doc.getElementById(targetId) : null;
         if (!(target && target.classList.contains('work'))) closeWork(cur, true);
       }
+      if (resumeOpen && !editing) closeResume(true); // 简历页面里点了其他锚点链接：先收起简历，再定位到目标
     }
   });
 
@@ -152,6 +156,8 @@
   function onHash() {
     var id = '';
     try { id = decodeURIComponent((location.hash || '').replace(/^#/, '')); } catch (e) { id = ''; }
+    if (id === 'resume') { openResume(); return; } // 链接指向简历：进入简历页面
+    if (resumeOpen) closeResume(true);
     var el = id ? doc.getElementById(id) : null;
     if (el && el.classList.contains('work')) {
       if (el.hidden) resetFilters(); // 被筛选隐藏时先清空筛选
@@ -163,6 +169,46 @@
     if (cur) closeWork(cur, true);
   }
   window.addEventListener('hashchange', onHash);
+
+  /* ---------- 简历页面：点击"查看简历"后整页只显示简历，收起后回到列表 ---------- */
+  var resumeEl = $('#resume');
+  var resumeEntry = $('#resumeEntry');
+  var resumeOpen = false;
+  function scrollTopNow() { window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' }); }
+  function openResume() {
+    if (!resumeEl) return;
+    works.forEach(function (o) { if (o.classList.contains('is-open')) setExpanded(o, false); });
+    if (!resumeOpen) {
+      resumeOpen = true;
+      resumeEl.hidden = false;
+      doc.body.classList.add('is-resume');
+      setHash('#resume');
+    }
+    syncView();
+    if (resumeEntry) resumeEntry.setAttribute('aria-expanded', 'true');
+    scrollTopNow();
+    var closeBtn = $('[data-resume-close]', resumeEl);
+    if (closeBtn) closeBtn.focus({ preventScroll: true });
+  }
+  function closeResume(silent) {
+    if (!resumeEl || !resumeOpen) return;
+    resumeOpen = false;
+    resumeEl.hidden = true;
+    doc.body.classList.remove('is-resume');
+    if (resumeEntry) resumeEntry.setAttribute('aria-expanded', 'false');
+    syncView();
+    if (!silent) {
+      setHash(location.href.split('#')[0]);
+      scrollTopNow();
+      if (resumeEntry) resumeEntry.focus({ preventScroll: true });
+    }
+  }
+  doc.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || !resumeOpen || lightboxOpen || $('#ed-modal')) return;
+    var a = doc.activeElement;
+    if (a && (/input|textarea|select/i.test(a.tagName) || a.isContentEditable)) return; // 正在输入时不打断
+    closeResume();
+  });
 
   /* ---------- 复制作品链接 ---------- */
   function copyText(text, done) {
@@ -201,11 +247,11 @@
   var indexFold = $('.index-fold');
   if (indexFold) {
     var openIndex = function () { indexFold.open = true; };
-    $('.nav a').forEach(function (a) { if (a.hash === '#index') a.addEventListener('click', openIndex); });
+    $$('.nav a').forEach(function (a) { if (a.hash === '#index') a.addEventListener('click', openIndex); });
     window.addEventListener('hashchange', function () { if (location.hash === '#index') openIndex(); });
     if (location.hash === '#index') openIndex();
   }
-  var chips = $('.chip');
+  var chips = $$('.chip');
   var ixRows = $$('.ix-list li');
   var state = { query: '', filter: '' };
   var escRe = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
@@ -725,7 +771,11 @@
     root.querySelectorAll('[contenteditable]').forEach(function (el) { el.removeAttribute('contenteditable'); });
     ['ed-bar', 'ed-modal', 'ed-toast'].forEach(function (id) { var n = root.querySelector('#' + id); if (n) n.remove(); });
     var body = root.querySelector('body');
-    if (body) { body.classList.remove('is-editing', 'is-detail'); body.removeAttribute('style'); }
+    var rs = root.querySelector('#resume');
+    if (rs) rs.setAttribute('hidden', ''); // 导出的页面恢复为列表状态
+    var rsEntry = root.querySelector('#resumeEntry');
+    if (rsEntry) rsEntry.setAttribute('aria-expanded', 'false');
+    if (body) { body.classList.remove('is-editing', 'is-detail', 'is-resume'); body.removeAttribute('style'); }
     root.querySelectorAll('.work.is-open').forEach(function (w) { w.classList.remove('is-open'); });
     root.querySelectorAll('.work.is-target').forEach(function (w) { w.classList.remove('is-target'); });
     root.querySelectorAll('.work-detail').forEach(function (d) { d.setAttribute('hidden', ''); });
